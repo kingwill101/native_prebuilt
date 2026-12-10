@@ -27,19 +27,21 @@ Reusable infrastructure for Dart packages that build, cache, and ship native lib
 
 ### 1. Hooks Builder integration (simple packages)
 
-For packages with single-stage builds using existing hooks builders:
+Use this `hook/build.dart` when the package already compiles C with `CBuilder`. It expects `src/native/my_package.c` in the package and bindings in `lib/src/my_package.dart`. The empty artifact map makes this a source-build example. To try release archives first, pass a manifest containing the release and per-target hashes, as in the [callback example](example/callback_source_builder/hook/build.dart).
 
 ```dart
+import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_prebuilt/native_prebuilt.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
 
 void main(List<String> args) async {
   await build(args, (input, output) async {
+    if (!input.config.buildCodeAssets) return;
     await PrebuiltCodeAssetBuilder(
       assetName: 'src/my_package.dart',
       libraryStem: 'my_package',
-      manifest: myPackagePrebuilts,
+      manifest: const PrebuiltManifest(schemaVersion: 1, artifacts: {}),
       linkModeResolver: (_) => DynamicLoadingBundled(),
       sourceFallback: SourceFallback(
         sources: [LocalSource(paths: ['.'])],
@@ -52,45 +54,84 @@ void main(List<String> args) async {
           ),
         ),
       ),
-    ).run(input: input, output: output, logger: Logger.root);
+    ).run(input: input, output: output, logger: null);
   });
 }
 ```
 
 ### 2. Managed build recipes (complex packages)
 
-For multi-stage builds with caching and cross-compilation, you can write the `NativeProject` in Dart by hand:
+Use a Dart project when the package needs to construct its build steps in code. This Linux hook expects a package-root `CMakeLists.txt` defining a shared library target named `example_add`. The export step identifies the file the hook registers for bindings in `lib/example_add.dart`.
 
 ```dart
+import 'package:code_assets/code_assets.dart';
+import 'package:native_prebuilt/hooks.dart';
+
 final project = NativeProject(
-  name: 'tdlib',
-  asset: const NativeAssetSpec(
-    assetName: 'src/client/platform/io/tdjson_native.dart',
-    libraryStem: 'tdjson',
+  name: 'example_add',
+  asset: NativeAssetSpec(
+    assetName: 'example_add.dart',
+    libraryStem: 'example_add',
     linkMode: DynamicLoadingBundled(),
   ),
-  build: NativeBuildDefinition(
-    recipes: {
-      OS.linux: StepBuildRecipe(steps: [
-        CmakeConfigureStep(buildDirectory: 'build'),
-        CmakeBuildStep(buildDirectory: 'build', targets: ['tdjson']),
-        ExportArtifactStep(artifactPath: 'build/td/libtdjson.so'),
+  prebuilts: const PrebuiltManifest(schemaVersion: 1, artifacts: {}),
+  sources: [LocalSource(paths: ['.'])],
+  build: NativeBuildDefinition(recipes: [
+    NativeTargetRecipe(
+      pattern: const NativeTargetPattern(os: OS.linux),
+      recipe: StepBuildRecipe(steps: [
+        CmakeConfigureStep(sourceDirectory: '.', buildDirectory: 'build'),
+        CmakeBuildStep(buildDirectory: 'build', targets: ['example_add']),
+        const ExportArtifactStep(
+          id: 'export',
+          declaration: NativeArtifactDeclaration(
+            id: 'example_add',
+            kind: NativeArtifactKind.dynamicLibrary,
+            primaryPath: 'build/libexample_add.so',
+          ),
+        ),
       ]),
-    },
-  ),
+    ),
+  ]),
 );
 
-// hook/build.dart
-await runNativeProjectCli(args, project: project);
+Future<void> main(List<String> args) => nativePrebuiltBuild(args, project: project);
 ```
+
+See the [multi-platform project](example/managed_build/lib/src/hook/managed_build_project.dart) for macOS and Windows recipes.
 
 ### 3. Declarative manifest (recommended for most release builds)
 
-You can define the complete project in `native_prebuilt.yaml` instead of writing `NativeProject` code manually. The CLI reads that manifest, validates it, and generates the build graph from it.
+For a package that downloads its Linux x64 library from a GitHub release, put this `native_prebuilt.yaml` beside `pubspec.yaml`. Replace the owner, repository, tag, and archive name with the values from your release.
 
-`assetName` is the Dart library path that declares the native code asset (the `@Native` bindings), not the shared-library filename.
+```yaml
+schema: 2
+package: example_add
+asset_name: example_add.dart
+library_stem: example_add
+release:
+  provider: github
+  owner: your-org
+  repository: example_add
+  tag: v1.0.0
+artifacts:
+  linux-x64:
+    archive: example_add-linux-x64.tar.gz
+    payload:
+      type: dynamic_library
+```
 
-If `native_prebuilt.lock.yaml` is present next to the config file, `detect()` overlays it automatically. Use `project.copyWith(prebuilts: ...)` only for manual overrides in custom code.
+Use this entire `hook/build.dart` to load the configuration from the installed package:
+
+```dart
+import 'package:native_prebuilt/hooks.dart';
+
+Future<void> main(List<String> args) => nativePrebuiltBuild(args);
+```
+
+The binding lives at `lib/example_add.dart`. The Linux library is `libexample_add.so`, and the release asset is the archive containing it. Generate and ship `native_prebuilt.lock.yaml` alongside the manifest so the hook can verify the archive and payload hashes. The [managed YAML example](example/managed_build/native_prebuilt.yaml) also defines per-platform CMake recipes for building from source.
+
+To ship the library **inside the pub package**, use the target list and package-relative hook directory in [Ship binaries inside the package](#ship-binaries-inside-the-package).
 
 ## Comparison
 
@@ -109,7 +150,7 @@ If `native_prebuilt.lock.yaml` is present next to the config file, `detect()` ov
 
 ```yaml
 dependencies:
-  native_prebuilt: ^0.6.0
+  native_prebuilt: ^0.6.1
 ```
 
 ## Ship binaries inside the package
@@ -132,6 +173,15 @@ With `bundledDirectory: 'binary'`, the hook resolves, for example,
 `binary/linux-x64/libexample_add.so` relative to the package root. That lookup
 never downloads a release artifact. Without a configured source build, a
 missing binary produces an error naming the target and expected path.
+The matching minimal `hook/build.dart` is:
+
+```dart
+import 'package:native_prebuilt/hooks.dart';
+
+Future<void> main(List<String> args) =>
+    nativePrebuiltBuild(args, bundledDirectory: 'binary');
+```
+
 For an offline fallback, explicitly declare a local source and keep recipe
 inputs local.
 An explicitly configured Git or archive source, or a recipe that downloads

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Document complete hooks for callback, Dart recipe, release-backed YAML, and bundled YAML configurations.
+
 ## 0.6.0
 
 - Add `bundle --target <label>` so existing CI matrices can produce the package layout on each target’s native runner.
