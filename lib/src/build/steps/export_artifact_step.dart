@@ -228,6 +228,26 @@ final class ExportArtifactStep implements NativeBuildStep {
       }
     }
 
+    // CMake resolves relative build directories from the source tree.
+    if (!p.isAbsolute(relativePath)) {
+      final sourcePath = p.join(context.directories.source.path, relativePath);
+      if (File(sourcePath).existsSync()) return sourcePath;
+      // Multi-configuration generators put the library in a configuration
+      // subdirectory of the declared CMake build directory.
+      final buildDir = p.dirname(sourcePath);
+      if (File(p.join(buildDir, 'CMakeCache.txt')).existsSync()) {
+        for (final config in [
+          'Debug',
+          'Release',
+          'RelWithDebInfo',
+          'MinSizeRel',
+        ]) {
+          final file = File(p.join(buildDir, config, p.basename(sourcePath)));
+          if (file.existsSync()) return file.path;
+        }
+      }
+    }
+
     final workRoot = context.directories.work.path;
     final desiredNames = <String>{p.basename(relativePath)};
     if (declaration.kind == NativeArtifactKind.dynamicLibrary) {

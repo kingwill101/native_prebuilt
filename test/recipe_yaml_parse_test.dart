@@ -125,7 +125,7 @@ artifacts:
           artifact.payloadSha256,
           'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
         );
-        expect(project.prebuilts.release.tag, 'v2.0.0');
+        expect(project.prebuilts.release!.tag, 'v2.0.0');
       } finally {
         dir.deleteSync(recursive: true);
       }

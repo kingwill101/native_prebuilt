@@ -104,7 +104,6 @@ final class PrebuiltCodeAssetBuilder implements Builder {
     required BuildOutputBuilder output,
     required Logger? logger,
   }) async {
-    final code = input.config.code;
     if (!input.config.buildCodeAssets) {
       _logInfo(
         logger,
@@ -120,7 +119,7 @@ final class PrebuiltCodeAssetBuilder implements Builder {
       assetName: assetName,
       libraryStem: libraryStem,
       manifest: manifest,
-      linkMode: linkModeResolver(code),
+      linkMode: linkModeResolver(input.config.code),
       sourceFallback: sourceFallback,
       resolvers: resolvers,
       localDirectoryName: localDirectoryName,

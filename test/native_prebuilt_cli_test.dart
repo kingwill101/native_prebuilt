@@ -6,6 +6,7 @@ import 'package:native_prebuilt/src/cli/doctor.dart';
 import 'package:native_prebuilt/src/cli/init.dart';
 import 'package:native_prebuilt/src/cli/workflow.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
   test('init renders a manifest from package metadata', () {
@@ -89,9 +90,9 @@ artifacts:
 
       final config = await loadNativePrebuiltConfig(configFile);
       expect(config.package, 'native_prebuilt_demo');
-      expect(config.release.provider, 'github');
-      expect(config.release.repository, 'kingwill101/dart_terminal');
-      expect(config.release.tag, 'demo-v1.0.0');
+      expect(config.release!.provider, 'github');
+      expect(config.release!.repository, 'kingwill101/dart_terminal');
+      expect(config.release!.tag, 'demo-v1.0.0');
       expect(config.artifacts.keys, contains('linux-x64'));
     } finally {
       dir.deleteSync(recursive: true);
@@ -235,9 +236,9 @@ artifacts:
 
       final config = await loadNativePrebuiltConfig(configFile);
       expect(config.package, 'native_prebuilt_demo');
-      expect(config.release.provider, 'gitlab');
-      expect(config.release.repository, 'group/subgroup/demo');
-      expect(config.release.tag, 'demo-v1.0.0');
+      expect(config.release!.provider, 'gitlab');
+      expect(config.release!.repository, 'group/subgroup/demo');
+      expect(config.release!.tag, 'demo-v1.0.0');
       expect(config.artifacts.keys, contains('linux-x64'));
     } finally {
       dir.deleteSync(recursive: true);
@@ -278,15 +279,13 @@ artifacts:
 
       expect(File('${outputDir.path}/.gitlab-ci.yml').existsSync(), isTrue);
       expect(
-        File(
-          '${outputDir.path}/.gitlab/ci/native-prebuilt-build-linux.yml',
-        ).existsSync(),
+        File('${outputDir.path}/.gitlab/ci/native-prebuilt-build-linux.yml')
+            .existsSync(),
         isTrue,
       );
       expect(
-        File(
-          '${outputDir.path}/.gitlab/ci/native-prebuilt-build-macos.yml',
-        ).existsSync(),
+        File('${outputDir.path}/.gitlab/ci/native-prebuilt-build-macos.yml')
+            .existsSync(),
         isFalse,
       );
     } finally {
@@ -315,6 +314,47 @@ artifacts:
       Directory.current = previous;
       dir.deleteSync(recursive: true);
     }
+  });
+
+  test('bundled publishing builds and publishes from the same package directory', () async {
+    final root = await Directory.systemTemp.createTemp('bundle_workflow_');
+    addTearDown(() => root.delete(recursive: true));
+    final config = File.fromUri(root.uri.resolve('native_prebuilt.yaml'))
+      ..writeAsStringSync(
+        'schema: 2\npackage: demo\nasset_name: demo.dart\nlibrary_stem: demo\nartifacts: [linux-x64]\n',
+      );
+    final output = Directory.fromUri(root.uri.resolve('workflows/'));
+    await runNativePrebuiltCli([
+      'workflow',
+      'init',
+      '--config',
+      config.path,
+      '--output',
+      output.path,
+      '--zig-version',
+      '0.16.0',
+    ]);
+    expect(output.listSync().map((f) => f.uri.pathSegments.last), [
+      'publish.yml',
+    ]);
+    final workflow = loadYaml(
+      File.fromUri(output.uri.resolve('publish.yml')).readAsStringSync(),
+    );
+    final job = workflow['jobs']['publish'];
+    expect(job['permissions']['id-token'], 'write');
+    final steps = (job['steps'] as List).cast<Map>();
+    expect(
+      steps.singleWhere(
+        (s) => s['uses'] == 'mlugg/setup-zig@v2',
+      )['with']['version'],
+      '0.16.0',
+    );
+    expect(steps.map((s) => s['run']).whereType<String>(), [
+      'dart pub get',
+      'dart run native_prebuilt bundle',
+      contains('diff -qr binary'),
+      r'dart pub publish --from-archive="$RUNNER_TEMP/package.tar.gz" --force',
+    ]);
   });
 
   test('workflow templates include expected files', () {

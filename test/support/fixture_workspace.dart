@@ -5,6 +5,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
@@ -37,6 +38,18 @@ final class FixtureWorkspace {
   /// The output directory for final artifacts.
   final Directory output;
 
+  /// Locate fixtures independently of the process-wide working directory.
+  static Future<Directory> locateFixture(String name) async {
+    final library = await Isolate.resolvePackageUri(
+      Uri.parse('package:native_prebuilt/native_prebuilt.dart'),
+    );
+    final fixture = Directory.fromUri(
+      library!.resolve('../test/fixtures/native_projects/$name/'),
+    );
+    if (!fixture.existsSync()) throw ArgumentError('Fixture not found: $name');
+    return fixture;
+  }
+
   /// Creates a new workspace from a fixture.
   ///
   /// The fixture is copied to a temporary directory to prevent
@@ -49,19 +62,7 @@ final class FixtureWorkspace {
       tempRoot ?? 'native_prebuilt_test_',
     );
 
-    final fixture = Directory(
-      p.join(
-        Directory.current.path,
-        'test',
-        'fixtures',
-        'native_projects',
-        fixtureName,
-      ),
-    );
-
-    if (!fixture.existsSync()) {
-      throw ArgumentError('Fixture not found: $fixtureName');
-    }
+    final fixture = await locateFixture(fixtureName);
 
     final source = Directory(p.join(root.path, 'source'));
     await _copyFixtureDirectory(fixture, source);

@@ -58,7 +58,7 @@ class FetchCommand extends Command<void> {
     );
 
     final downloader = HttpDownloader();
-    final release = config.release.toReleaseSource();
+    final release = config.requireRelease().toReleaseSource();
     final tmpDir = await Directory.systemTemp.createTemp(
       'native_prebuilt_fetch_',
     );

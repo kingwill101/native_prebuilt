@@ -171,9 +171,8 @@ void main() {
       try {
         final repoDir = Directory(p.join(tempDir.path, 'repo'))..createSync();
         await Process.run('git', ['init', repoDir.path]);
-        File(
-          p.join(repoDir.path, 'add.c'),
-        ).writeAsStringSync('int add(int a, int b) { return a + b; }');
+        File(p.join(repoDir.path, 'add.c'))
+            .writeAsStringSync('int add(int a, int b) { return a + b; }');
         await Process.run('git', ['-C', repoDir.path, 'add', 'add.c']);
         await Process.run('git', [
           '-C',
@@ -318,13 +317,12 @@ void main() {
                 LocalSource(paths: ['nonexistent']),
               ],
               builder: CallbackSourceBuilder(
-                callback:
-                    ({
-                      required source,
-                      required input,
-                      required output,
-                      required logger,
-                    }) async {},
+                callback: ({
+                  required source,
+                  required input,
+                  required output,
+                  required logger,
+                }) async {},
               ),
             ),
             packageRoot: tempDir,
@@ -511,14 +509,12 @@ void main() {
         final srcDir = Directory(p.join(root.path, 'src'))
           ..createSync(recursive: true);
         File(p.join(srcDir.path, 'native_socket.c')).writeAsStringSync(
-          File(
-            p.join(realSourceRoot.path, 'src/native_socket.c'),
-          ).readAsStringSync(),
+          File(p.join(realSourceRoot.path, 'src/native_socket.c'))
+              .readAsStringSync(),
         );
         File(p.join(srcDir.path, 'native_socket.h')).writeAsStringSync(
-          File(
-            p.join(realSourceRoot.path, 'src/native_socket.h'),
-          ).readAsStringSync(),
+          File(p.join(realSourceRoot.path, 'src/native_socket.h'))
+              .readAsStringSync(),
         );
 
         final inputBuilder = BuildInputBuilder()

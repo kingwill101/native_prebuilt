@@ -56,8 +56,7 @@ class _ManifestUpdateCommand extends Command<void> {
     argParser.addFlag('allow-missing', help: 'Allow missing artifacts.');
     argParser.addFlag(
       'strict',
-      help:
-          'Reject flat built-library layout; require <dir>/<platform>/<canonicalName>.',
+      help: 'Reject flat built-library layout; require <dir>/<platform>/<canonicalName>.',
     );
   }
 
@@ -70,12 +69,13 @@ class _ManifestUpdateCommand extends Command<void> {
           usage,
         ));
     final config = await loadNativePrebuiltConfig(configFile);
+    final release = config.requireRelease();
     final outputPath = _resolveOutputPath(
       option('output') as String?,
       configFile,
       config,
     );
-    final tag = (option('tag') as String?) ?? config.release.tag;
+    final tag = (option('tag') as String?) ?? release.tag;
     final builtLibraryDirPath = option('built-library-dir') as String?;
     final builtLibraryDir = builtLibraryDirPath != null
         ? Directory(builtLibraryDirPath)
@@ -139,8 +139,7 @@ class _ManifestVerifyCommand extends Command<void> {
     argParser.addFlag('allow-missing', help: 'Allow missing artifacts.');
     argParser.addFlag(
       'strict',
-      help:
-          'Reject flat built-library layout; require <dir>/<platform>/<canonicalName>.',
+      help: 'Reject flat built-library layout; require <dir>/<platform>/<canonicalName>.',
     );
   }
 
@@ -153,12 +152,13 @@ class _ManifestVerifyCommand extends Command<void> {
           usage,
         ));
     final config = await loadNativePrebuiltConfig(configFile);
+    final release = config.requireRelease();
     final outputPath = _resolveOutputPath(
       option('output') as String?,
       configFile,
       config,
     );
-    final tag = (option('tag') as String?) ?? config.release.tag;
+    final tag = (option('tag') as String?) ?? release.tag;
 
     final builtLibraryDirPath = option('built-library-dir') as String?;
     final builtLibraryDir = builtLibraryDirPath != null
@@ -303,6 +303,7 @@ class _ManifestVerifyReleaseCommand extends Command<void> {
           usage,
         ));
     final config = await loadNativePrebuiltConfig(configFile);
+    final release = config.requireRelease();
     final manifestPath = option('manifest') as String?;
     File? manifestFile;
     if (manifestPath != null) {
@@ -333,9 +334,9 @@ class _ManifestVerifyReleaseCommand extends Command<void> {
       return;
     }
     var failed = false;
-    if (manifest.releaseTag != config.release.tag) {
+    if (manifest.releaseTag != release.tag) {
       stderr.writeln(
-        'Manifest tag mismatch: expected ${config.release.tag}, '
+        'Manifest tag mismatch: expected ${release.tag}, '
         'found ${manifest.releaseTag}',
       );
       failed = true;

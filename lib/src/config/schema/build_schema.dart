@@ -215,16 +215,28 @@ final buildConfigSchema = S.object(
 );
 
 /// Schema for the source section of the configuration.
-final sourceConfigSchema = S.object(
-  required: ['type', 'repository'],
-  properties: {
-    'type': S.string(enumValues: ['git']),
-    'repository': S.string(minLength: 1),
-    'revision': S.string(),
-    'subdirectory': S.string(),
-    'submodules': S.boolean(),
-  },
-  additionalProperties: false,
+final sourceConfigSchema = S.combined(
+  oneOf: [
+    S.object(
+      required: ['type', 'repository'],
+      properties: {
+        'type': S.string(enumValues: ['git']),
+        'repository': S.string(minLength: 1),
+        'revision': S.string(),
+        'subdirectory': S.string(),
+        'submodules': S.boolean(),
+      },
+      additionalProperties: false,
+    ),
+    S.object(
+      required: ['type', 'paths'],
+      properties: {
+        'type': S.string(enumValues: ['local']),
+        'paths': S.list(items: S.string(minLength: 1), minItems: 1),
+      },
+      additionalProperties: false,
+    ),
+  ],
 );
 
 /// Schema for the release section of the configuration.
@@ -280,7 +292,6 @@ final nativePrebuiltSchema = S.fromMap({
           'package',
           'asset_name',
           'library_stem',
-          'release',
           'artifacts',
         ],
         properties: {
@@ -295,7 +306,12 @@ final nativePrebuiltSchema = S.fromMap({
           'build': buildConfigSchema,
           'variables': S.object(additionalProperties: S.any()),
           'release': releaseConfigSchema,
-          'artifacts': S.object(additionalProperties: artifactConfigSchema),
+          'artifacts': S.combined(
+            oneOf: [
+              S.object(additionalProperties: artifactConfigSchema),
+              S.list(items: S.string(minLength: 1), uniqueItems: true),
+            ],
+          ),
           'targets': S.object(additionalProperties: targetConfigSchema),
         },
         additionalProperties: false,

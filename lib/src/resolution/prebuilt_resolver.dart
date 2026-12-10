@@ -92,9 +92,15 @@ final class UserDefinePrebuiltResolver implements PrebuiltResolver {
 ///
 /// Searches up from the build output directory and from the package root.
 final class LocalPrebuiltResolver implements PrebuiltResolver {
-  const LocalPrebuiltResolver({this.directoryName = '.prebuilt'});
+  const LocalPrebuiltResolver({
+    this.directoryName = '.prebuilt',
+    this.packageOnly = false,
+  });
 
   final String directoryName;
+
+  /// Limit lookup to binaries shipped inside the package.
+  final bool packageOnly;
 
   @override
   Future<ResolvedPrebuilt?> resolve(PrebuiltResolutionContext context) async {
@@ -104,7 +110,9 @@ final class LocalPrebuiltResolver implements PrebuiltResolver {
       payload: context.payload,
     );
 
-    final searchRoots = _computeSearchRoots(context);
+    final searchRoots = packageOnly
+        ? [Directory.fromUri(context.input.packageRoot)]
+        : _computeSearchRoots(context);
 
     for (final root in searchRoots) {
       final candidate = File(

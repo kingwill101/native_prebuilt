@@ -16,19 +16,9 @@ import 'package:test/test.dart';
 import '../support/fixture_workspace.dart';
 import '../support/test_helpers.dart';
 
-bool _cmakeAvailable = false;
-
 void main() {
   late FixtureWorkspace workspace;
   late Directory tempDir;
-
-  setUpAll(() async {
-    final cmakeCheck = await Process.run('cmake', ['--version']);
-    _cmakeAvailable = cmakeCheck.exitCode == 0;
-    if (!_cmakeAvailable) {
-      print('Skipping managed build tests: CMake not found');
-    }
-  });
 
   setUp(() async {
     workspace = await FixtureWorkspace.create('simple_shared');
@@ -45,7 +35,7 @@ void main() {
   group('NativeProjectExecutor', () {
     test(
       'builds simple_shared fixture and returns valid artifact',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         final outputDir = Directory(p.join(tempDir.path, 'output'));
 
@@ -199,7 +189,7 @@ void main() {
 
     test(
       'staged output includes role-based subdirectories',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         final outputDir = Directory(p.join(tempDir.path, 'output'));
 
@@ -304,7 +294,7 @@ void main() {
 
     test(
       'second build uses cache hit and returns same artifacts',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         final outputDir1 = Directory(p.join(tempDir.path, 'output1'));
         final outputDir2 = Directory(p.join(tempDir.path, 'output2'));
@@ -448,31 +438,19 @@ void main() {
 
     test(
       'generated-source invalidation rebuilds when source changes',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
-        final genFixtureDir = Directory(
-          p.join(
-            Directory.current.path,
-            'test',
-            'fixtures',
-            'native_projects',
-            'generated_source',
-          ),
+        final genFixtureDir = await FixtureWorkspace.locateFixture(
+          'generated_source',
         );
-
-        if (!genFixtureDir.existsSync()) {
-          print('Skipping generated-source test: fixture not found');
-          return;
-        }
 
         // Copy fixture to temp dir for mutation
         final workDir = Directory(p.join(tempDir.path, 'gen_source'));
         await copyDirectory(genFixtureDir, workDir);
 
         // Write initial value
-        await File(
-          p.join(workDir.path, 'input', 'value.txt'),
-        ).writeAsString('42');
+        await File(p.join(workDir.path, 'input', 'value.txt'))
+            .writeAsString('42');
 
         final outputDir1 = Directory(p.join(tempDir.path, 'gen_output1'));
 
@@ -579,9 +557,8 @@ void main() {
         }
 
         // Mutate the input
-        await File(
-          p.join(workDir.path, 'input', 'value.txt'),
-        ).writeAsString('99');
+        await File(p.join(workDir.path, 'input', 'value.txt'))
+            .writeAsString('99');
 
         // Rebuild — CMake should detect dependency change and rebuild
         final outputDir2 = Directory(p.join(tempDir.path, 'gen_output2'));

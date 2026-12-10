@@ -86,7 +86,7 @@ class BuildCommand extends Command<void> {
     final logger = Logger('native_prebuilt.cli');
 
     // Platform-specific output directory
-    final platformDir = '${target.os.name}-${target.architecture.name}';
+    final platformDir = target.label;
     final outputDir = Directory(p.join(outputPath, platformDir)).absolute;
 
     print('Building for ${target.label}...');

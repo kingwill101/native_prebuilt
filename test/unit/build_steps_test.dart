@@ -432,9 +432,8 @@ void main() {
         p.normalize(artifactFile.path),
       );
       expect(
-        File(
-          p.join(context.directories.output.path, 'build', 'libtdjson.so'),
-        ).existsSync(),
+        File(p.join(context.directories.output.path, 'build', 'libtdjson.so'))
+            .existsSync(),
         isTrue,
       );
     });

@@ -34,7 +34,7 @@ final class NativePrebuiltConfig {
     this.source,
     this.build,
     this.variables = const {},
-    required this.release,
+    this.release,
     required this.artifacts,
     this.targets,
   });
@@ -55,7 +55,15 @@ final class NativePrebuiltConfig {
   /// Shared values exposed to Liquid recipes as `variables.*`.
   final Map<String, Object?> variables;
 
-  final ReleaseConfig release;
+  @JsonKey(includeIfNull: false)
+  final ReleaseConfig? release;
+
+  /// Release metadata required by commands that manage remote archives.
+  ReleaseConfig requireRelease() =>
+      release ??
+      (throw StateError(
+        'This operation requires a release section in native_prebuilt.yaml.',
+      ));
   final Map<String, ArtifactConfig> artifacts;
   final Map<String, TargetConfig>? targets;
 }
@@ -108,7 +116,8 @@ final class ReleaseConfig {
 final class SourceConfig {
   SourceConfig({
     required this.type,
-    required this.repository,
+    this.repository,
+    this.paths,
     this.revision,
     this.subdirectory,
     this.submodules = false,
@@ -117,12 +126,18 @@ final class SourceConfig {
   factory SourceConfig.fromJson(Map<String, dynamic> json) =>
       _$SourceConfigFromJson(json);
 
-  Map<String, dynamic> toJson() => _$SourceConfigToJson(this);
+  Map<String, dynamic> toJson() => type == 'local'
+      ? {'type': type, 'paths': paths}
+      : _$SourceConfigToJson(this);
 
   SourceSpecification? toSourceSpecification() {
     return switch (type) {
+      'local' => LocalSource(paths: paths ?? const []),
       'git' => GitSource(
-        repository: Uri.parse(repository),
+        repository: Uri.parse(
+          repository ??
+              (throw FormatException('Git source requires a repository.')),
+        ),
         revision: revision ?? '',
         subdirectory: subdirectory,
         submodules: submodules,
@@ -132,7 +147,9 @@ final class SourceConfig {
   }
 
   final String type;
-  final String repository;
+  final String? repository;
+  @JsonKey(includeIfNull: false)
+  final List<String>? paths;
   final String? revision;
   final String? subdirectory;
   final bool submodules;
@@ -591,7 +608,7 @@ Map<String, dynamic> _canonicalizeNativePrebuiltYaml(
     map['build'] = canonicalBuild;
   }
 
-  final artifacts = map['artifacts'];
+  final artifacts = expandArtifactLabels(map['artifacts']);
   if (artifacts is Map<String, dynamic>) {
     map['artifacts'] = <String, dynamic>{
       for (final entry in artifacts.entries)
@@ -604,6 +621,23 @@ Map<String, dynamic> _canonicalizeNativePrebuiltYaml(
   }
 
   return map;
+}
+
+/// Expands the target-label shorthand into default artifact entries.
+Object? expandArtifactLabels(Object? value) {
+  if (value is! List) return value;
+  final entries = <String, Map<String, dynamic>>{};
+  for (final label in value) {
+    if (label is! String ||
+        label.trim().isEmpty ||
+        entries.containsKey(label)) {
+      throw FormatException(
+        'Expected unique, nonempty artifact target labels, got "$label".',
+      );
+    }
+    entries[label] = {};
+  }
+  return entries;
 }
 
 Map<String, dynamic> _canonicalizeArtifactConfig(

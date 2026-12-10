@@ -4,6 +4,7 @@
 library;
 
 import 'package:native_prebuilt/hooks.dart';
+
 import '../lib/src/hook/managed_build_project.dart';
 
 Future<void> main(List<String> args) async {

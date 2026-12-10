@@ -185,12 +185,11 @@ final class CmakeConfigureStep implements NativeBuildStep {
     final cacheFile = File(p.join(buildDir, 'CMakeCache.txt'));
     if (cacheFile.existsSync()) {
       final cacheContent = cacheFile.readAsStringSync();
-      final homeDirMatch = RegExp(
-        r'CMAKE_HOME_DIRECTORY:INTERNAL=(.+)',
-      ).firstMatch(cacheContent);
+      final homeDirMatch = RegExp(r'CMAKE_HOME_DIRECTORY:INTERNAL=(.+)')
+          .firstMatch(cacheContent);
       if (homeDirMatch != null) {
         final cachedSource = homeDirMatch.group(1);
-        if (cachedSource != srcDir) {
+        if (cachedSource != null && !p.equals(cachedSource.trim(), srcDir)) {
           logger?.info(
             '[cmake_configure] Stale cache detected '
             '(cached source: $cachedSource, current: $srcDir). '

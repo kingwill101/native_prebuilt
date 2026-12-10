@@ -39,7 +39,13 @@ File? resolveConfigFile([String? configPath, Directory? workingDirectory]) {
 ///
 /// Returns `null` if the file is absent, has an unsupported
 /// schema version, or cannot be parsed.
-NativeProject? detect([Directory? workingDirectory]) {
+NativeProject? detect([Directory? workingDirectory]) =>
+    detectProject(workingDirectory ?? Directory.current);
+
+NativeProject? detectProject(
+  Directory workingDirectory, {
+  bool inferReleaseSource = true,
+}) {
   final configFile = resolveConfigFile(null, workingDirectory);
   if (configFile == null) return null;
 
@@ -56,18 +62,20 @@ NativeProject? detect([Directory? workingDirectory]) {
   final linkMode = _parseLinkMode(doc['link_mode']);
 
   final releaseSection = doc['release'] as Map?;
-  if (releaseSection == null) return null;
+  final release = releaseSection == null
+      ? null
+      : _parseReleaseSource(releaseSection);
 
-  final release = _parseReleaseSource(releaseSection);
-
-  final artifactsSection = doc['artifacts'] as Map?;
+  final artifactsSection = expandArtifactLabels(doc['artifacts']) as Map?;
   final artifacts = <String, PrebuiltArtifact>{};
   if (artifactsSection != null) {
     for (final entry in artifactsSection.entries) {
       final platform = entry.key as String;
       final aDoc = entry.value as Map?;
       if (aDoc == null) continue;
-      final archive = aDoc['archive'] as String? ?? '';
+      final archive =
+          aDoc['archive'] as String? ??
+          (release == null ? '' : '$libraryStem-$platform.tar.gz');
       final payload = aDoc['payload'] as Map?;
       final payloadType = payload?['type'] as String? ?? 'dynamic_library';
       final isStatic = payloadType == 'static_library';
@@ -90,7 +98,9 @@ NativeProject? detect([Directory? workingDirectory]) {
     if (sourceSpec != null) {
       sources.add(sourceSpec);
     }
-  } else if (release is GitHubReleaseSource && release.repository.isNotEmpty) {
+  } else if (inferReleaseSource &&
+      release is GitHubReleaseSource &&
+      release.repository.isNotEmpty) {
     sources.add(
       GitSource(
         repository: Uri.parse(
@@ -166,7 +176,7 @@ NativeProject _applyNativePrebuiltLock(NativeProject project, File lockFile) {
 
   final releaseSection = doc['release'] as Map?;
   final lockTag = releaseSection?['tag'] as String?;
-  final artifactsSection = doc['artifacts'] as Map?;
+  final artifactsSection = expandArtifactLabels(doc['artifacts']) as Map?;
   if (lockTag == null && artifactsSection == null) {
     return project;
   }
@@ -203,7 +213,7 @@ NativeProject _applyNativePrebuiltLock(NativeProject project, File lockFile) {
       schemaVersion: project.prebuilts.schemaVersion,
       release: lockTag == null
           ? project.prebuilts.release
-          : project.prebuilts.release.withTag(lockTag),
+          : project.prebuilts.release?.withTag(lockTag),
       artifacts: artifacts,
     ),
   );
@@ -312,14 +322,9 @@ NativeProject discoverBuildProject([Directory? workingDirectory]) {
         libraryStem: packageName,
         linkMode: DynamicLoadingBundled(),
       ),
-      prebuilts: const PrebuiltManifest(
-        schemaVersion: 1,
-        release: GitHubReleaseSource(owner: '', repository: '', tag: ''),
-        artifacts: {},
-      ),
+      prebuilts: const PrebuiltManifest(schemaVersion: 1, artifacts: {}),
       sources: const [],
       build: const NativeBuildDefinition(recipes: []),
-      prebuiltPolicy: PrebuiltPolicy.forceSourceBuild,
     );
   }
 

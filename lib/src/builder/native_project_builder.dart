@@ -32,6 +32,8 @@ final class NativeProjectBuilder {
     this.sourceFallback,
     this.resolvers,
     this.localDirectoryName = '.prebuilt',
+    this.sourceDependencies,
+    this.sourceBuildDefines = const {},
   });
 
   /// Creates a [NativeProjectBuilder] from a [SourceFallback] with callback.
@@ -52,6 +54,7 @@ final class NativeProjectBuilder {
       GitHubReleaseSource(:final owner, :final repository) =>
         '$owner/$repository',
       GitLabReleaseSource(:final projectPath) => projectPath,
+      null => libraryStem,
     };
 
     return NativeProjectBuilder(
@@ -68,6 +71,7 @@ final class NativeProjectBuilder {
       ),
       sourceFallback: sourceFallback,
       resolvers: resolvers,
+      localDirectoryName: localDirectoryName,
     );
   }
 
@@ -85,6 +89,12 @@ final class NativeProjectBuilder {
   /// Directory name for local prebuilt overrides.
   final String localDirectoryName;
 
+  /// Files and directories to track whenever the hook builds from source.
+  final Iterable<Uri> Function(BuildInput input)? sourceDependencies;
+
+  /// Package user-defines that override recipe options and force source builds.
+  final Set<String> sourceBuildDefines;
+
   /// Run the native build pipeline.
   ///
   /// This is the main entry point that replaces [PrebuiltCodeAssetBuilder.run].
@@ -93,7 +103,6 @@ final class NativeProjectBuilder {
     required BuildOutputBuilder output,
     required Logger? logger,
   }) async {
-    final code = input.config.code;
     if (!input.config.buildCodeAssets) {
       _logInfo(
         logger,
@@ -102,6 +111,7 @@ final class NativeProjectBuilder {
       return;
     }
 
+    final code = input.config.code;
     final target = targetFromCodeConfig(code);
     final configuredLinkMode = project.asset.linkMode;
     final requestedLinkMode = _requestedLinkMode(
@@ -121,8 +131,13 @@ final class NativeProjectBuilder {
       '(${payload is DynamicLibraryPayload ? 'dynamic' : 'static'}).',
     );
 
-    // Try prebuilt resolution first
-    if (project.prebuiltPolicy == PrebuiltPolicy.preferPrebuilt &&
+    final overrides = <String, Object?>{
+      for (final key in sourceBuildDefines)
+        if (input.userDefines[key] case final value?) key: value,
+    };
+    if (input.userDefines['build_from_source'] != true &&
+        overrides.isEmpty &&
+        project.prebuiltPolicy == PrebuiltPolicy.preferPrebuilt &&
         _manifestSupportsPayload(manifestPayload, payload)) {
       final context = PrebuiltResolutionContext(
         input: input,
@@ -139,14 +154,27 @@ final class NativeProjectBuilder {
           [
             UserDefinePrebuiltResolver(),
             LocalPrebuiltResolver(directoryName: localDirectoryName),
-            SharedCacheResolver(),
+            if (project.prebuilts.release != null) SharedCacheResolver(),
           ];
 
+      String? expectedBundle;
       ResolvedPrebuilt? result;
       for (final resolver in chain) {
         _logInfo(logger, 'Trying ${resolver.runtimeType}...');
         result = await resolver.resolve(context);
         if (result != null) break;
+        if (resolver is LocalPrebuiltResolver && resolver.packageOnly) {
+          expectedBundle = p.join(
+            input.packageRoot.toFilePath(),
+            resolver.directoryName,
+            target.label,
+            canonicalLibraryName(
+              target: target,
+              libraryStem: project.asset.libraryStem,
+              payload: payload,
+            ),
+          );
+        }
       }
 
       if (result is ResolvedPrebuiltFound) {
@@ -157,7 +185,9 @@ final class NativeProjectBuilder {
         );
         final bundledLibUri = input.outputDirectory.resolve(libraryName);
 
-        await File(result.file.path).copy(File.fromUri(bundledLibUri).path);
+        final original = File(result.file.path);
+        await original.copy(File.fromUri(bundledLibUri).path);
+        output.dependencies.add(original.absolute.uri);
 
         output.assets.code.add(
           CodeAsset(
@@ -171,9 +201,18 @@ final class NativeProjectBuilder {
         _logInfo(
           logger,
           'Using prebuilt ${project.asset.libraryStem} for ${target.label} '
-          '(from ${result.source.label})',
+          '(${original.path})',
         );
         return;
+      }
+      if (expectedBundle != null &&
+          sourceFallback == null &&
+          (project.build.recipeFor(target) == null ||
+              project.sources.isEmpty)) {
+        throw StateError(
+          'Missing bundled library for ${target.label}: $expectedBundle. '
+          'No source build is configured for this target.',
+        );
       }
     }
 
@@ -183,12 +222,17 @@ final class NativeProjectBuilder {
       'No prebuilt available for ${target.label}; attempting source build.',
     );
 
+    output.dependencies.addAll(
+      sourceDependencies?.call(input) ?? const <Uri>[],
+    );
+
     // Check if we have a recipe for this target
     final recipe = project.build.recipeFor(target);
 
     if (recipe != null) {
       // Use the new recipe-based build system via executor
       await _buildWithExecutor(
+        overrides: overrides,
         target: target,
         linkMode: linkMode,
         payload: payload,
@@ -221,6 +265,7 @@ final class NativeProjectBuilder {
 
   /// Build using the executor.
   Future<void> _buildWithExecutor({
+    required Map<String, Object?> overrides,
     required NativeTarget target,
     required LinkMode linkMode,
     required ArtifactPayload payload,
@@ -271,6 +316,7 @@ final class NativeProjectBuilder {
     );
 
     final buildResult = await executor.build(
+      optionOverrides: overrides,
       target: target,
       outputDir: outputDir,
       workDir: sourceResult.workDirectory,

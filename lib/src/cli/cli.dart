@@ -14,6 +14,8 @@ import '../manifest/release_source.dart';
 import '../resolution/prebuilt_resolver.dart';
 import '../source/source_specification.dart';
 import 'build.dart';
+import 'bundle.dart';
+import '../platform/target_resolver.dart';
 import 'cache_key.dart';
 import 'cli_config.dart';
 import 'doctor.dart';
@@ -23,7 +25,7 @@ import 'init.dart';
 import 'manifest.dart';
 import 'plan.dart';
 import 'schema.dart';
-import 'shared.dart' show shouldBuildFromSource;
+
 import 'verify.dart';
 import 'workflow.dart';
 
@@ -42,7 +44,13 @@ Future<void> runNativePrebuiltCli(
   List<String> args, {
   NativeProject? project,
 }) async {
-  final buildProject = project ?? detect(Directory.current) ?? _defaultProject;
+  final buildProject =
+      project ??
+      detectProject(
+        Directory.current,
+        inferReleaseSource: args.firstOrNull != 'bundle',
+      ) ??
+      _defaultProject;
   final runner =
       CommandRunner<void>(
           'native_prebuilt',
@@ -61,6 +69,7 @@ Future<void> runNativePrebuiltCli(
             autoDiscoverProject: project == null,
           ),
         )
+        ..addCommand(BundleCommand(project: buildProject))
         ..addCommand(CacheKeyCommand(project: buildProject))
         ..addCommand(ExplainCacheCommand(project: buildProject))
         ..addCommand(VerifyCommand(project: buildProject));
@@ -87,12 +96,38 @@ Future<void> runNativePrebuiltCli(
 /// - Checks [BuildConfig.buildCodeAssets] and returns early if disabled
 /// - Reads the `build_from_source` user-defined flag from
 ///   [HookInput.userDefines] to skip prebuilt resolution when needed
+///
+/// [bundledDirectory] selects a package-relative prebuilt directory and
+/// falls back directly to source. [sourceBuildDefines] lists package defines
+/// exposed to recipes as `options.<key>` when set. Each forces recompilation.
+/// [skipUndeclaredTargets] limits the hook to the configured artifact matrix.
+/// [sourceDependencies] supplies additional inputs to track for source builds.
 Future<void> nativePrebuiltBuild(
   List<String> args, {
   NativeProject? project,
+  String? bundledDirectory,
+  Set<String> sourceBuildDefines = const {},
+  bool skipUndeclaredTargets = false,
+  Iterable<Uri> Function(BuildInput input)? sourceDependencies,
 }) async {
-  final buildProject = project ?? detect(Directory.current) ?? _defaultProject;
   await build(args, (input, output) async {
+    if (!input.config.buildCodeAssets) return;
+    final packageRoot = Directory.fromUri(input.packageRoot);
+    final buildProject =
+        project ??
+        detectProject(
+          packageRoot,
+          inferReleaseSource: bundledDirectory == null,
+        ) ??
+        _defaultProject;
+    if (project == null) {
+      final config = resolveConfigFile(null, packageRoot);
+      if (config != null) {
+        output.dependencies.add(config.uri);
+        final lock = resolveLockFile(null, config.parent);
+        if (lock != null) output.dependencies.add(lock.uri);
+      }
+    }
     Logger.root.level = Level.INFO;
     await _nativePrebuiltLogSubscription?.cancel();
     _nativePrebuiltLogSubscription = Logger.root.onRecord.listen(
@@ -101,18 +136,24 @@ Future<void> nativePrebuiltBuild(
       ),
     );
     try {
-      if (!input.config.buildCodeAssets) {
-        Logger.root.info(
-          'Skipping native_prebuilt: buildCodeAssets is disabled.',
-        );
+      final target = targetFromCodeConfig(input.config.code);
+      if (skipUndeclaredTargets &&
+          !buildProject.prebuilts.artifacts.containsKey(target.label)) {
         return;
       }
 
-      final buildFromSource = shouldBuildFromSource(input);
-
       final builder = NativeProjectBuilder(
         project: buildProject,
-        resolvers: buildFromSource ? <PrebuiltResolver>[] : null,
+        sourceDependencies: sourceDependencies,
+        sourceBuildDefines: sourceBuildDefines,
+        resolvers: bundledDirectory == null
+            ? null
+            : [
+                LocalPrebuiltResolver(
+                  directoryName: bundledDirectory,
+                  packageOnly: true,
+                ),
+              ],
       );
 
       await builder.run(input: input, output: output, logger: Logger.root);

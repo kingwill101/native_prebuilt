@@ -4,6 +4,12 @@ This directory contains examples demonstrating different approaches to using nat
 
 ## Examples
 
+### Ship binaries in the repository
+
+[Bundled library](bundled_library/README.md) includes six compiled desktop
+libraries and a runnable FFI binding. It shows how the hook finds a file under
+the package’s `binary/` directory and how Dart references its code asset.
+
 ### 1. `managed_build/` - Declarative Managed Build (Recommended)
 **Approach**: Uses `NativeProject` with `nativePrebuiltBuild` hook entry point.
 

@@ -86,9 +86,8 @@ void main() {
     final file = File('${Directory.systemTemp.path}/native_prebuilt_retry.bin');
     if (file.existsSync()) file.deleteSync();
 
-    await const HttpDownloader(
-      policy: HttpDownloadPolicy(maxAttempts: 3),
-    ).download(baseUri.resolve('retry.tar.gz'), file);
+    await const HttpDownloader(policy: HttpDownloadPolicy(maxAttempts: 3))
+        .download(baseUri.resolve('retry.tar.gz'), file);
 
     expect(file.readAsBytesSync(), [9, 8, 7]);
     expect(retryCount, 2);
@@ -99,9 +98,9 @@ void main() {
     if (file.existsSync()) file.deleteSync();
 
     expect(
-      () => const HttpDownloader(
-        policy: HttpDownloadPolicy(maximumBytes: 8),
-      ).download(baseUri.resolve('large.tar.gz'), file),
+      () =>
+          const HttpDownloader(policy: HttpDownloadPolicy(maximumBytes: 8))
+              .download(baseUri.resolve('large.tar.gz'), file),
       throwsA(isA<HttpDownloadException>()),
     );
   });

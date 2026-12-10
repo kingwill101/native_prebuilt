@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0
+
+- Add `bundle --target <label>` so existing CI matrices can produce the package layout on each target’s native runner.
+
+- Generate a GitHub Actions workflow that builds package-local binaries and publishes them to pub.dev with `workflow init --bundle`.
+
+- Allow bundle-only manifests to omit `release` and list target labels under
+  `artifacts`. Bundled hooks use explicit source fallback and report the
+  expected binary path when no fallback is configured. The Dart manifest and
+  configuration models now expose nullable `release` fields.
+
+- Add `native_prebuilt bundle` to build standalone libraries for every declared artifact target before publishing.
+- Support package-local binary lookup, source-triggering user defines, explicit source dependencies and optional skipping of undeclared targets.
+- Track the selected binary in hook dependencies and honor forced source builds in the CLI hook runner.
+- Fix CMake artifact export and cache restoration when the build uses separate source and work directories.
+- Update package and example dependencies. The minimum Dart SDK is now 3.13.
+
 ## 0.5.0 - 2026-08-26
 
 - Update the native-assets toolchain to `code_assets` 2.x and `hooks` 2.2.x.

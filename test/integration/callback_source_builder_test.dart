@@ -61,7 +61,7 @@ void main() {
                 targetOS: OS.current,
                 linkModePreference: LinkModePreference.dynamic,
                 macOS: OS.current == OS.macOS
-                    ? MacOSCodeConfig(targetVersion: 13)
+                    ? MacOSCodeConfig(deploymentVersion: AppleVersion(13))
                     : null,
               ),
             );
@@ -194,7 +194,7 @@ void main() {
                 targetOS: OS.current,
                 linkModePreference: LinkModePreference.dynamic,
                 macOS: OS.current == OS.macOS
-                    ? MacOSCodeConfig(targetVersion: 13)
+                    ? MacOSCodeConfig(deploymentVersion: AppleVersion(13))
                     : null,
               ),
             );

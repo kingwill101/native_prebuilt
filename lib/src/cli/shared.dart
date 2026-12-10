@@ -102,6 +102,7 @@ Future<PrebuiltManifest> generateManifest({
   bool strict = false,
   void Function(String message)? logger,
 }) async {
+  final release = config.requireRelease().toReleaseSource().withTag(tag);
   final downloader = HttpDownloader();
   final archiveReader = ArchiveReader();
   final tempDir = await Directory.systemTemp.createTemp(
@@ -167,7 +168,7 @@ Future<PrebuiltManifest> generateManifest({
       } else {
         try {
           await downloader.downloadReleaseArtifact(
-            source: config.release.toReleaseSource().withTag(tag),
+            source: release,
             archiveName: artifactConfig.archive,
             targetPath: archiveFile,
           );
@@ -205,7 +206,7 @@ Future<PrebuiltManifest> generateManifest({
 
     return PrebuiltManifest(
       schemaVersion: config.schema,
-      release: config.release.toReleaseSource().withTag(tag),
+      release: release,
       artifacts: artifacts,
     );
   } finally {
@@ -229,7 +230,7 @@ String renderManifest(
     ..writeln('const ${config.package}Prebuilts = PrebuiltManifest(')
     ..writeln('  schemaVersion: ${manifest.schemaVersion},')
     ..writeln(
-      '  release: ${renderReleaseSource(config.release.toReleaseSource().withTag(tag))},',
+      '  release: ${renderReleaseSource(config.requireRelease().toReleaseSource().withTag(tag))},',
     )
     ..writeln('  artifacts: {');
 
@@ -252,11 +253,16 @@ String renderManifest(
 }
 
 String renderLockManifest(PrebuiltManifest manifest) {
+  final release =
+      manifest.release ??
+      (throw StateError(
+        'A release is required to generate a release lock manifest.',
+      ));
   final b = StringBuffer()
     ..writeln('# GENERATED CODE - DO NOT MODIFY BY HAND.')
     ..writeln('schema: ${manifest.schemaVersion}')
     ..writeln('release:')
-    ..writeln("  tag: '${manifest.release.tag}'")
+    ..writeln("  tag: '${release.tag}'")
     ..writeln('artifacts:');
 
   for (final entry in manifest.artifacts.entries) {
@@ -440,9 +446,8 @@ ManifestSnapshot _decodeLockManifest(String content, String path) {
 }
 
 ManifestSnapshot _decodeDartManifest(String content, String path) {
-  final tagMatch = RegExp(
-    r"release:\s+[^\n]*tag: '([^']*)'\),",
-  ).firstMatch(content);
+  final tagMatch = RegExp(r"release:\s+[^\n]*tag: '([^']*)'\),")
+      .firstMatch(content);
   if (tagMatch == null) {
     throw FormatException('Manifest $path does not contain a release tag.');
   }

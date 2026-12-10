@@ -82,15 +82,18 @@ final class StepBuildRecipe implements NativeBuildRecipe {
         final cached = await cache!.isCached(fingerprint);
 
         if (cached) {
-          logger.info('Step ${step.id} skipped (cache hit)');
-          // Reconstruct artifacts from cached declarations
-          final cachedDecls = await cache!.getCachedArtifacts(fingerprint);
-          for (final decl in cachedDecls) {
-            final artifact = _reconstructArtifact(decl, stepBuildContext);
-            if (artifact != null) artifacts.add(artifact);
+          final declarations = await cache!.getCachedArtifacts(fingerprint);
+          final restored = declarations
+              .map((entry) => _reconstructArtifact(entry, stepBuildContext))
+              .whereType<BuiltNativeArtifact>()
+              .toList();
+          if (restored.length == declarations.length &&
+              (step is! ExportArtifactStep || restored.isNotEmpty)) {
+            artifacts.addAll(restored);
+            logger.info('Step ${step.id} skipped (cache hit)');
+            stopwatch.stop();
+            continue;
           }
-          stopwatch.stop();
-          continue;
         }
 
         // Execute the step
@@ -223,14 +226,15 @@ final class StepBuildRecipe implements NativeBuildRecipe {
         orElse: () => NativeArtifactKind.dynamicLibrary,
       );
 
-      // Resolve primary source path against work directory
-      final primaryPath = decl['primary_path'] as String;
-      final sourceFile = File(
-        p.isAbsolute(primaryPath)
-            ? primaryPath
-            : p.join(context.directories.work.path, primaryPath),
-      );
+      File locate(String path) {
+        final workFile = File(p.join(context.directories.work.path, path));
+        return workFile.existsSync()
+            ? workFile
+            : File(p.join(context.directories.source.path, path));
+      }
 
+      final primaryPath = decl['primary_path'] as String;
+      final sourceFile = locate(primaryPath);
       if (!sourceFile.existsSync()) {
         context.logger?.warning(
           'Cached artifact source missing: ${sourceFile.path}',
@@ -254,12 +258,9 @@ final class StepBuildRecipe implements NativeBuildRecipe {
           orElse: () => NativeArtifactRole.primary,
         );
         final cOptional = cMap['optional'] as bool? ?? false;
-        final cFile = File(
-          p.isAbsolute(cPath)
-              ? cPath
-              : p.join(context.directories.work.path, cPath),
-        );
-        if (cFile.existsSync() || !cOptional) {
+        final cFile = locate(cPath);
+        if (!cFile.existsSync() && !cOptional) return null;
+        if (cFile.existsSync()) {
           companionEntries.add(
             NativeArtifactEntry(
               source: cFile,

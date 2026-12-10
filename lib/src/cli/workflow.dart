@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:artisanal/args.dart';
@@ -42,6 +43,15 @@ class WorkflowInitCommand extends Command<void> {
     );
     argParser.addOption('output', abbr: 'o', help: 'Output directory.');
     argParser.addFlag('force', help: 'Overwrite existing files.');
+    argParser.addFlag(
+      'bundle',
+      negatable: false,
+      help: 'Generate a GitHub Actions workflow that builds binary/ and publishes it inside the pub package.',
+    );
+    argParser.addOption(
+      'zig-version',
+      help: 'Install this Zig version for the bundled publish job.',
+    );
     argParser.addFlag('gitlab', help: 'Write GitLab CI YAML templates.');
     argParser.addMultiOption(
       'platform',
@@ -74,8 +84,27 @@ class WorkflowInitCommand extends Command<void> {
     final force = (option('force') as bool?) ?? false;
     final requestedPlatforms =
         (option('platform') as List<String>?) ?? const <String>[];
+    final bundle =
+        option('bundle') == true || (!gitlab && config.release == null);
+    final zigVersion = option('zig-version') as String?;
+    if ((bundle && (gitlab || requestedPlatforms.isNotEmpty)) ||
+        (!bundle && zigVersion != null)) {
+      throw UsageException(
+        'Bundled publishing uses GitHub Actions and the full manifest target list. --zig-version applies only to bundled publishing.',
+        usage,
+      );
+    }
     final dir = Directory(output)..createSync(recursive: true);
-    final templates = gitlab
+    final templates = bundle
+        ? {
+            'publish.yml': bundledPublishWorkflow(
+              packageDirectory: p
+                  .split(p.relative(configFile.absolute.parent.path))
+                  .join('/'),
+              zigVersion: zigVersion,
+            ),
+          }
+        : gitlab
         ? gitlabWorkflowTemplates(
             packageName: config.package,
             artifactLabels: config.artifacts.keys,
@@ -88,7 +117,14 @@ class WorkflowInitCommand extends Command<void> {
     for (final entry in templates.entries) {
       final file = File(p.join(dir.path, entry.key));
       file.parent.createSync(recursive: true);
-      if (file.existsSync() && !force) continue;
+      if (file.existsSync() && !force) {
+        if (bundle && file.readAsStringSync() != entry.value) {
+          io.info(
+            'Kept existing ${file.path}. Generate the bundled workflow with --output in a temporary directory and merge its build and publish steps into your existing job.',
+          );
+        }
+        continue;
+      }
       file.writeAsStringSync(entry.value);
       io.info('Wrote ${file.path}');
     }
@@ -105,6 +141,50 @@ Map<String, String> workflowTemplates({
   'native-prebuilt-release.yml': nativePrebuiltReleaseWorkflow,
   'native-prebuilt-update-manifest.yml': nativePrebuiltUpdateManifestWorkflow,
 };
+
+/// Publish from the checkout where the package-local libraries were built.
+String bundledPublishWorkflow({
+  required String packageDirectory,
+  String? zigVersion,
+}) {
+  final setupZig = zigVersion == null
+      ? ''
+      : """
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${jsonEncode(zigVersion)}
+""";
+  return """
+name: Publish bundled package
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${jsonEncode(packageDirectory)}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dart-lang/setup-dart@v1
+${setupZig}      - run: dart pub get
+      - name: Build package binaries
+        run: dart run native_prebuilt bundle
+      - name: Package and verify bundled libraries
+        run: |
+          dart pub publish --to-archive="\$RUNNER_TEMP/package.tar.gz"
+          mkdir -p "\$RUNNER_TEMP/unpacked"
+          tar -xzf "\$RUNNER_TEMP/package.tar.gz" -C "\$RUNNER_TEMP/unpacked"
+          diff -qr binary "\$RUNNER_TEMP/unpacked/binary"
+      - name: Publish the verified package
+        run: dart pub publish --from-archive="\$RUNNER_TEMP/package.tar.gz" --force
+""";
+}
 
 const _workflowPlatformOrder = <String>[
   'linux',

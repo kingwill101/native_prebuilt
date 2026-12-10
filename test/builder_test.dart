@@ -13,7 +13,8 @@ void main() {
   test('resolves a prebuilt and registers a code asset', () async {
     final root = await tempPackageRoot('native_prebuilt_builder');
     try {
-      final prebuilt = File('${root.path}/libdemo.so')
+      final prebuilt = File('${root.path}/binary/linux-x64/libdemo.so')
+        ..parent.createSync(recursive: true)
         ..writeAsBytesSync(makeElfBytes());
 
       final inputBuilder = BuildInputBuilder()
@@ -48,16 +49,17 @@ void main() {
           artifacts: {},
         ),
         linkModeResolver: (_) => DynamicLoadingBundled(),
-        resolvers: [_FakeResolver(prebuilt)],
+        localDirectoryName: 'binary',
       ).run(input: input, output: output, logger: Logger('test'));
 
       final built = output.build();
+      expect(built.dependencies, contains(prebuilt.uri));
       expect(built.assets.code, hasLength(1));
       expect(File.fromUri(built.assets.code.single.file!).existsSync(), isTrue);
       expect(
-        File.fromUri(
-          built.assets.code.single.file!,
-        ).readAsBytesSync().sublist(0, 4),
+        File.fromUri(built.assets.code.single.file!)
+            .readAsBytesSync()
+            .sublist(0, 4),
         [0x7F, 0x45, 0x4C, 0x46],
       );
     } finally {
@@ -124,21 +126,4 @@ void main() {
       root.deleteSync(recursive: true);
     }
   });
-}
-
-final class _FakeResolver implements PrebuiltResolver {
-  _FakeResolver(this.file);
-
-  final File file;
-
-  @override
-  Future<ResolvedPrebuilt?> resolve(PrebuiltResolutionContext context) async {
-    return ResolvedPrebuiltFound(
-      file: ResolvedFile(
-        path: file.path,
-        hash: await ArchiveReader.sha256Hash(file),
-      ),
-      source: PrebuiltSource.localCache,
-    );
-  }
 }

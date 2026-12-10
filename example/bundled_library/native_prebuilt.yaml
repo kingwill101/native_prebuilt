@@ -1,0 +1,26 @@
+schema: 2
+package: bundled_library_example
+asset_name: bundled_library_example.dart
+library_stem: example_add
+source: {type: local, paths: ['.']}
+artifacts:
+  - linux-x64
+  - linux-arm64
+  - macos-x64
+  - macos-arm64
+  - windows-x64
+  - windows-arm64
+build:
+  recipes:
+    - target: {}
+      steps:
+        - id: compile
+          type: command
+          commands:
+            - [zig, build-lib, src/add.zig, -dynamic, -OReleaseSmall, -fno-compiler-rt, -target, "{{ target.zig_target }}", "-femit-bin=.dart_tool/{{ target.label }}.bin"]
+        - id: export
+          type: export_artifact
+          needs: [compile]
+          artifact: example_add
+          kind: dynamic_library
+          primary: ".dart_tool/{{ target.label }}.bin"

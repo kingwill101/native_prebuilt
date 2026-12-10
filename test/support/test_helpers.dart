@@ -5,6 +5,15 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+/// Checked before registering tests, when their skip flags are evaluated.
+final bool cmakeAvailable = () {
+  try {
+    return Process.runSync('cmake', ['--version']).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
+}();
+
 /// Returns the platform-specific shared library name for [stem].
 String sharedLibraryName(String stem) {
   if (Platform.isWindows) return '$stem.dll';

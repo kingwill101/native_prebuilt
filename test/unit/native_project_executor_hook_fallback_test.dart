@@ -17,11 +17,15 @@ void main() {
       final outputDir = Directory(p.join(packageRoot.path, 'output'));
       try {
         Directory(p.join(packageRoot.path, 'hook')).createSync(recursive: true);
-        File(
-          p.join(packageRoot.path, 'hook', 'build.dart'),
-        ).writeAsStringSync('void main(List<String> args) {}\n');
+        File(p.join(packageRoot.path, 'hook', 'build.dart'))
+            .writeAsStringSync('void main(List<String> args) {}\n');
         File(p.join(packageRoot.path, 'pubspec.yaml')).writeAsStringSync('''
 name: hook_fallback_pkg
+hooks:
+  user_defines:
+    hook_fallback_pkg:
+      backend: poll
+      build_from_source: false
 ''');
 
         final project = NativeProject(
@@ -53,7 +57,9 @@ name: hook_fallback_pkg
 
         final runner = _HookBuildRunner();
         final executor = NativeProjectExecutor(
-          project: project,
+          project: project.copyWith(
+            prebuiltPolicy: PrebuiltPolicy.forceSourceBuild,
+          ),
           source: ResolvedSource(
             directory: packageRoot,
             origin: SourceOrigin.local,
@@ -120,6 +126,8 @@ final class _HookBuildRunner implements ProcessRunnerInterface {
       jsonDecode(File(configPath).readAsStringSync()) as Map<String, Object?>,
     );
 
+    expect(input.userDefines['build_from_source'], isTrue);
+    expect(input.userDefines['backend'], 'poll');
     final builtLib = File.fromUri(input.outputDirectory.resolve('libweird.so'))
       ..createSync(recursive: true)
       ..writeAsStringSync('fake shared object');

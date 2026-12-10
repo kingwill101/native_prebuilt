@@ -32,7 +32,7 @@ import 'release_source.dart';
 final class PrebuiltManifest {
   const PrebuiltManifest({
     required this.schemaVersion,
-    required this.release,
+    this.release,
     required this.artifacts,
   });
 
@@ -42,7 +42,7 @@ final class PrebuiltManifest {
   final int schemaVersion;
 
   /// The release source from which artifacts are downloaded.
-  final ReleaseSource release;
+  final ReleaseSource? release;
 
   /// Platform labels to artifact metadata.
   ///
@@ -59,7 +59,7 @@ final class PrebuiltManifest {
 
   Map<String, dynamic> toJson() => {
     'schema_version': schemaVersion,
-    'release': release.toJson(),
+    if (release case final source?) 'release': source.toJson(),
     'artifacts': {
       for (final entry in artifacts.entries) entry.key: entry.value.toJson(),
     },
@@ -68,7 +68,9 @@ final class PrebuiltManifest {
   factory PrebuiltManifest.fromJson(Map<String, dynamic> json) {
     return PrebuiltManifest(
       schemaVersion: json['schema_version'] as int,
-      release: ReleaseSource.fromJson(json['release'] as Map<String, dynamic>),
+      release: json['release'] == null
+          ? null
+          : ReleaseSource.fromJson(json['release'] as Map<String, dynamic>),
       artifacts: {
         for (final entry in (json['artifacts'] as Map<String, dynamic>).entries)
           entry.key: PrebuiltArtifact.fromJson(

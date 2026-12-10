@@ -67,6 +67,16 @@ await runNativeProjectCli(args, project: project);
 
 You can define the complete project in `native_prebuilt.yaml` instead of writing `NativeProject` code manually. The CLI loads that manifest, validates it, and generates the build graph from it. `native_prebuilt build` runs declarative recipes and falls back to `hook/build.dart` when no recipe is declared; when the manifest has a matching target artifact, its payload definition standardizes the staged output.
 
+### Package-local binaries
+
+Use `nativePrebuiltBuild(args, bundledDirectory: 'binary')` for libraries
+shipped inside the package. Omit `release` and use a target list such as
+`artifacts: [linux-x64, macos-arm64]`. The hook reads
+`binary/<target>/<platform-library-name>` relative to the package root.
+Declare a local `source` and build recipe if a missing file should trigger
+compilation. Run `dart run native_prebuilt bundle` to regenerate the matrix.
+See `example/bundled_library/` for the complete manifest, hook and FFI binding.
+
 ## CLI Commands
 
 ### Manifest Management

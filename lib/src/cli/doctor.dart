@@ -132,8 +132,11 @@ class DoctorCommand extends Command<void> {
     }
 
     if (hasDrift) {
+      final release = config.release;
       stderr.writeln(
-        'Drift detected. Run: dart run native_prebuilt manifest update --tag ${config.release.tag}',
+        release == null
+            ? 'Drift detected. Review the manifest and local build outputs.'
+            : 'Drift detected. Run: dart run native_prebuilt manifest update --tag ${release.tag}',
       );
       exitCode = 2;
     } else if (hasError) {
@@ -145,11 +148,14 @@ class DoctorCommand extends Command<void> {
 String renderDoctorSummary(NativePrebuiltConfig config) {
   final b = StringBuffer()
     ..writeln('package: ${config.package}')
-    ..writeln('release: ${config.release.toReleaseSource()}')
+    ..writeln('release: ${config.release?.toReleaseSource() ?? 'none'}')
     ..writeln('artifacts: ${config.artifacts.length}');
   for (final entry in config.artifacts.entries) {
+    final archive = config.release == null
+        ? ''
+        : 'archive=${entry.value.archive}, ';
     b.writeln(
-      '  - ${entry.key}: archive=${entry.value.archive}, payload=${entry.value.payload.type}',
+      '  - ${entry.key}: ${archive}payload=${entry.value.payload.type}',
     );
   }
   return b.toString().trimRight();
@@ -172,9 +178,9 @@ String? _checkPubspecDrift(File pubspecFile, NativePrebuiltConfig config) {
     if (yaml is! YamlMap) return null;
     final version = yaml['version'] as String?;
     if (version == null) return null;
-    final tag = config.release.tag;
+    final tag = config.release?.tag;
     // Check if version appears as suffix of tag (e.g., tag tdlib-v1.8.65 vs version 1.8.65)
-    if (tag.isNotEmpty && !tag.endsWith(version)) {
+    if (tag != null && tag.isNotEmpty && !tag.endsWith(version)) {
       // Only report if tag looks versioned
       final versionPattern = RegExp(r'v?\d+\.\d+\.\d+');
       if (versionPattern.hasMatch(tag)) {
@@ -200,10 +206,10 @@ Future<List<String>> _checkManifestDrift(
     return ['Unable to parse ${manifestFile.path}: $error'];
   }
   // Check tag drift using the decoded release record.
-  if (manifest.releaseTag != config.release.tag) {
+  if (config.release != null && manifest.releaseTag != config.release?.tag) {
     issues.add(
       'Manifest tag drift: ${manifestFile.path} records ${manifest.releaseTag}, '
-      'expected ${config.release.tag}',
+      'expected ${config.release?.tag}',
     );
   }
   // Check built-library hashes if dir provided

@@ -13,17 +13,7 @@ import 'package:test/test.dart';
 import '../support/fixture_workspace.dart';
 import '../support/test_helpers.dart';
 
-bool _cmakeAvailable = false;
-
 void main() {
-  setUpAll(() {
-    final result = Process.runSync('cmake', ['--version']);
-    _cmakeAvailable = result.exitCode == 0;
-    if (!_cmakeAvailable) {
-      print('Skipping integration tests: CMake not found');
-    }
-  });
-
   group('simple_shared fixture', () {
     late FixtureWorkspace workspace;
     late Directory buildDir;
@@ -40,7 +30,7 @@ void main() {
 
     test(
       'builds shared library on host platform',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         await cmakeConfigure(workspace.source.path, buildDir.path);
         await cmakeBuild(buildDir.path);
@@ -63,10 +53,11 @@ void main() {
 
     test(
       'shared library exports expected symbols',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         if (Platform.isWindows) {
           markTestSkipped('Symbol loading is not available on Windows');
+          return;
         }
 
         await cmakeConfigure(workspace.source.path, buildDir.path);
@@ -131,7 +122,7 @@ void main() {
 
     test(
       'builds static library',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         await cmakeConfigure(workspace.source.path, buildDir.path);
         await cmakeBuild(buildDir.path);
@@ -165,7 +156,7 @@ void main() {
 
     test(
       'builds library with dependencies',
-      skip: _cmakeAvailable ? null : 'CMake not available',
+      skip: cmakeAvailable ? null : 'CMake not available',
       () async {
         await cmakeConfigure(workspace.source.path, buildDir.path);
         await cmakeBuild(buildDir.path);

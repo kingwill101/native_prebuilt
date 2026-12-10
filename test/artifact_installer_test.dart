@@ -100,6 +100,42 @@ void main() {
     }
   });
 
+  test(
+    'a manifest without a release never starts a download, even with hashes',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('bundle_only_');
+      addTearDown(() => temp.delete(recursive: true));
+      const payload = DynamicLibraryPayload(libraryStem: 'demo');
+      final manifest = PrebuiltManifest(
+        schemaVersion: 1,
+        artifacts: {
+          'linux-x64': PrebuiltArtifact(
+            archiveName: 'artifact.tar.gz',
+            archiveSha256: sha256Hash(archiveBytes),
+            payloadSha256: sha256Hash(makeElfBytes()),
+            payload: payload,
+          ),
+        },
+      );
+      expect(manifest.toJson(), isNot(contains('release')));
+      final result = await HttpOverrides.runZoned(
+        () => DefaultArtifactInstaller().install(
+          manifest: PrebuiltManifest.fromJson(manifest.toJson()),
+          target: const NativeTarget(
+            os: OS.linux,
+            architecture: Architecture.x64,
+          ),
+          libraryStem: 'demo',
+          payload: payload,
+          cacheDirectory: temp,
+        ),
+        createHttpClient: (_) => throw StateError('Unexpected HTTP client'),
+      );
+      expect(result, isNull);
+      expect(temp.listSync(), isEmpty);
+    },
+  );
+
   test('returns null when manifest entry is missing hashes', () async {
     final temp = await Directory.systemTemp.createTemp(
       'native_prebuilt_installer_',

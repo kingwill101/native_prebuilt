@@ -51,6 +51,8 @@ final class DefaultArtifactInstaller implements ArtifactInstaller {
     required Directory cacheDirectory,
     Logger? logger,
   }) async {
+    final source = manifest.release;
+    if (source == null) return null;
     final artifact = manifest.artifacts[target.label];
     if (artifact == null) {
       logger?.info('No manifest entry for ${target.label}.');
@@ -76,7 +78,7 @@ final class DefaultArtifactInstaller implements ArtifactInstaller {
 
     final cacheDirForArtifact = _artifactCacheDirectory(
       cacheDirectory,
-      manifest.release,
+      source,
       target.label,
       artifact,
       canonicalName,
@@ -88,8 +90,7 @@ final class DefaultArtifactInstaller implements ArtifactInstaller {
         p.join(
           cacheDirectory.path,
           '.locks',
-          _cacheKey(manifest.release, target.label, artifact, canonicalName) +
-              '.lock',
+          _cacheKey(source, target.label, artifact, canonicalName) + '.lock',
         ),
       ),
     );
@@ -120,8 +121,6 @@ final class DefaultArtifactInstaller implements ArtifactInstaller {
           cachedFile.deleteSync();
         }
       }
-
-      final source = manifest.release;
 
       final archiveFile = File(
         p.join(cacheDirForArtifact.path, artifact.archiveName),

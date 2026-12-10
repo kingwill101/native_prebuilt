@@ -1,0 +1,11 @@
+name: bundled_library_example
+description: A Dart FFI package that ships its native library in binary/.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  native_prebuilt:
+    path: ../..

@@ -120,9 +120,8 @@ final class CopyStep implements NativeBuildStep {
         targetFile.parent.createSync(recursive: true);
         await entity.copy(targetFile.path);
       } else if (entity is Directory && !recursive) {
-        Directory(
-          p.join(destination.path, p.basename(entity.path)),
-        ).createSync(recursive: true);
+        Directory(p.join(destination.path, p.basename(entity.path)))
+            .createSync(recursive: true);
       }
     }
   }

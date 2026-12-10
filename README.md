@@ -2,15 +2,24 @@
 
 Reusable infrastructure for Dart packages that build, cache, and ship native libraries through Dart hooks.
 
-## Contents
+## Table of contents
 
 - [Three API paths](#three-api-paths)
+  - [1. Hooks Builder integration (simple packages)](#1-hooks-builder-integration-simple-packages)
+  - [2. Managed build recipes (complex packages)](#2-managed-build-recipes-complex-packages)
+  - [3. Declarative manifest (recommended for most release builds)](#3-declarative-manifest-recommended-for-most-release-builds)
 - [Comparison](#comparison)
 - [Install](#install)
+- [Ship binaries inside the package](#ship-binaries-inside-the-package)
 - [Source fallback pipeline](#source-fallback-pipeline)
 - [Build steps](#build-steps)
+- [JSON schema](#json-schema)
 - [CLI commands](#cli-commands)
+- [Publish CI-built binaries to pub.dev](#publish-ci-built-binaries-to-pubdev)
+  - [Migrate an existing release workflow](#migrate-an-existing-release-workflow)
+  - [Example migration for TDLib-style build matrices](#example-migration-for-tdlib-style-build-matrices)
 - [Platform toolchains](#platform-toolchains)
+- [Presets and dependencies](#presets-and-dependencies)
 - [Caching](#caching)
 - [License](#license)
 
@@ -100,8 +109,77 @@ If `native_prebuilt.lock.yaml` is present next to the config file, `detect()` ov
 
 ```yaml
 dependencies:
-  native_prebuilt: ^0.5.0
+  native_prebuilt: ^0.6.0
 ```
+
+## Ship binaries inside the package
+
+The [bundled library example](example/bundled_library/README.md) includes
+the compiled files, hook, Dart FFI binding, and a runnable demo.
+
+For a package that ships binaries in its repository, omit `release`. List the
+supported dynamic-library targets directly in `native_prebuilt.yaml`:
+
+```yaml
+schema: 2
+package: example_add
+asset_name: example_add.dart
+library_stem: example_add
+artifacts: [linux-x64, linux-arm64, macos-arm64]
+```
+
+With `bundledDirectory: 'binary'`, the hook resolves, for example,
+`binary/linux-x64/libexample_add.so` relative to the package root. That lookup
+never downloads a release artifact. Without a configured source build, a
+missing binary produces an error naming the target and expected path.
+For an offline fallback, explicitly declare a local source and keep recipe
+inputs local.
+An explicitly configured Git or archive source, or a recipe that downloads
+dependencies, still needs network access.
+
+To enable source fallback and regenerate the binaries with the CLI, use
+`source: {type: local, paths: ['.']}` to build from the checkout and define
+a recipe that exports one standalone library per target. Run this command
+from the package root before publishing:
+
+```sh
+dart run native_prebuilt bundle
+```
+
+The command builds the configured targets from source and installs their
+libraries under `binary/<target>/<platform-library-name>` after every build
+succeeds. Use `--output` to select another directory. Files outside the
+configured target outputs are preserved. Check `dart pub publish --dry-run`
+to confirm that the intended binaries are in the package.
+
+A Zig package can use this hook with its build recipes:
+
+```dart
+import 'dart:io';
+import 'package:native_prebuilt/hooks.dart';
+
+Future<void> main(List<String> args) => nativePrebuiltBuild(
+  args,
+  bundledDirectory: 'binary',
+  skipUndeclaredTargets: true,
+  sourceBuildDefines: {'core', 'backend'},
+  sourceDependencies: (input) => [
+    input.packageRoot.resolve('build.zig'),
+    input.packageRoot.resolve('build.zig.zon'),
+    ...Directory.fromUri(input.packageRoot.resolve('src/'))
+        .listSync(recursive: true)
+        .whereType<File>()
+        .map((file) => file.uri),
+  ],
+);
+```
+
+The hook reads a packaged binary directly from the target directory and tracks
+the original file for rebuilds. A missing binary or a listed user-define
+selects the source recipe. A set define overrides the corresponding recipe
+option, such as `{{ options.backend }}`. The package controls allowed values,
+Zig flags and any additional source dependencies, including local Zig packages
+referenced by its build. On undeclared targets this example emits no code asset.
 
 ## Source fallback pipeline
 
@@ -110,7 +188,7 @@ When no prebuilt is available, you can let `native_prebuilt` resolve source and 
 Resolution order:
 1. `hooks.user_defines` override
 2. Local `.prebuilt/` directory
-3. Shared cache / release download
+3. Shared cache / release download (only when `release` is configured)
 4. Source build using recipe or callback
 
 `native_prebuilt build` executes declarative YAML recipes, and falls back to
@@ -204,9 +282,15 @@ for example in VS Code:
 
 ## CLI commands
 
+`bundle`, `doctor`, and local binary inspection work without `release`.
+Configure `release` for remote archive operations such as `fetch`,
+`manifest update`, and release verification. Existing archive maps remain
+supported for per-target payload settings and custom archive names.
+
 | Command | Description |
 |---------|-------------|
 | `init` | Generate an initial `native_prebuilt.yaml` scaffold from `pubspec.yaml` |
+| `bundle [--target <label>] [--output <dir>]` | Build the configured release targets for inclusion in the pub package |
 | `plan --target <platform>` | Show build plan and recipe steps |
 | `build --target <platform> --output <dir>` | Build native library from declarative recipes |
 | `cache-key --target <platform>` | Show cache key |
@@ -226,9 +310,112 @@ source/release options to make the scaffold non-interactive. Add the declarative
 `build.recipes` for the native source build, then use `dart run native_prebuilt`
 for build, manifest, and workflow commands.
 
-`workflow init` writes 5 GitHub workflow files (now with `merge` + `doctor` + `verify-consumer` → `update-manifest` → `release` and `concurrency: native-prebuilt-release`), or 8 GitLab files by default. Use `--gitlab --platform ...` to filter GitLab outputs to selected platforms. The GitHub `prebuilt.yml` now uses `--strict` by default, uploads `merged-built-library`, and verifies archives before release.
+For release-backed manifests, `workflow init` writes 5 GitHub workflow files (now with `merge` + `doctor` + `verify-consumer` → `update-manifest` → `release` and `concurrency: native-prebuilt-release`), or 8 GitLab files by default. A GitHub manifest without `release` defaults to the single bundled publish workflow. Use `--gitlab --platform ...` to filter GitLab outputs to selected platforms. The GitHub `prebuilt.yml` now uses `--strict` by default, uploads `merged-built-library`, and verifies archives before release.
 
 `manifest update` prefers `built-library/<platform>/<canonicalName>` with recursive `platform/**/*` fallback; flat `built-library/<name>` emits `Warning: using flat layout…` and fails under `--strict`.
+
+## Publish CI-built binaries to pub.dev
+
+From the repository root, generate and commit a GitHub Actions publish workflow.
+For a package using the example’s Zig recipe, run:
+
+```sh
+dart run native_prebuilt workflow init --bundle --zig-version 0.16.0
+```
+
+On a version tag such as `v1.2.3`, `.github/workflows/publish.yml` checks out
+the tagged source, installs Dart and Zig, runs `dart run native_prebuilt bundle`,
+creates the pub package archive, compares its `binary/` directory against the
+build output, and publishes that **exact archive**. Missing or changed
+libraries stop the job before upload. The files
+created in `binary/` go into that version’s pub.dev archive. Only the workflow
+and build inputs need to be committed. This workflow uses one Ubuntu runner,
+so its recipes must be able to build every declared target there.
+
+- Enable automated publishing in the package’s pub.dev Admin settings for
+  the GitHub repository and tag pattern `v{{version}}`. Push a matching tag
+  after setting that version in `pubspec.yaml`. [Dart automated publishing](https://dart.dev/tools/pub/automated-publishing)
+- If Git ignores the generated libraries, put a `.pubignore` at the package
+  root. Copy the relevant exclusions from `.gitignore` and remove any rules
+  excluding `binary/` or its library extensions. Check that the publish
+  dry-run lists the libraries for every target. [Pub package file selection](https://dart.dev/tools/pub/publishing#what-files-are-published)
+- For a nested package, pass `--config path/to/package/native_prebuilt.yaml`
+  from the repository root. For other compilers, omit `--zig-version` and
+  add the toolchain setup needed by your recipes to the generated workflow.
+  Review an existing `publish.yml` before replacing it with `--force`.
+
+### Migrate an existing release workflow
+
+The release-backed templates build platform archives under `release-assets/`.
+Their separate tag-triggered `publish.yml` publishes a fresh checkout. That job
+can publish a package without the CI-built libraries. To preview the bundled
+workflow alongside your current configuration, run:
+
+```sh
+dart run native_prebuilt workflow init --bundle --zig-version 0.16.0 --output .dart_tool/bundled-workflow
+```
+
+Merge the toolchain setup, bundle, archive verification, and publish steps from
+the preview into the existing pub.dev job. Preserve its tag filters, deployment
+environment, approvals, and required checks. Keep one pub.dev upload per
+package version. A GitHub Release job can still publish release notes or assets
+independently. If you remove `release` from the manifest, retire the old
+`manifest update` and `manifest verify-release` jobs for that package since
+they require release metadata. For targets that need native runners, retain the
+build matrix and collect the libraries under `binary/<target>/` in the
+publishing job before creating and verifying the pub archive.
+
+### Example migration for TDLib-style build matrices
+
+Keep the reusable build workflow, runner selection, and toolchain setup. For
+each matrix entry, replace the per-target `build` invocation with:
+
+```sh
+dart run native_prebuilt bundle --target "$TARGET" --output binary
+dart run native_prebuilt verify --target "$TARGET" --input "binary/$TARGET"
+```
+
+This produces `binary/<target>/<canonical-library-name>` even when CMake
+installed its output in `build/` or `install/bin/`. Keep project-specific
+validation (such as Android NDK ABI checks) and point it at the new path.
+Upload the **parent** directory so the artifact retains its target directory:
+
+```yaml
+# Inside the reusable job. Each call has a fresh checkout and one target.
+- uses: actions/upload-artifact@v6
+  with:
+    name: bundle-${{ inputs.target }}
+    path: binary/
+    if-no-files-found: error
+```
+
+Run that matrix on the pub version tag. In the same workflow run, have a single
+tag-only publish job depend on the complete matrix (`needs: build`). After
+checkout, download the artifacts into the package root's `binary/`:
+
+```yaml
+- uses: actions/download-artifact@v7
+  with:
+    pattern: bundle-*
+    merge-multiple: true
+    path: binary/
+```
+
+Start the assembly with an empty `binary/` directory and verify each expected
+target from the release matrix exists. Then use the archive comparison and
+publish steps in the bundled workflow preview. This replaces its single-runner
+`bundle` step. For a repo with a separate tag-triggered publisher, move that
+publisher into the matrix workflow or have it call the reusable build jobs
+itself. GitHub Actions' default artifact download reads the current run.
+
+On the Dart side, keep the existing `asset_name` and native binding URI.
+Select `bundledDirectory: 'binary'` in the hook. Keep an explicitly pinned
+`source` only if consumers should build from it on a miss. Retire old release
+manifest generation and lock-file commits for bundle-only packages. For
+distributions that ignore `*.so`, `*.dylib`, and `*.dll` in Git, copy the
+root ignore rules to `.pubignore` and append `!/binary/` and `!/binary/**`.
+Smoke-test loading the published layout on clean target runners, including
+native runtime dependencies of the primary library.
 
 ## Platform toolchains
 

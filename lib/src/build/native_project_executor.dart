@@ -66,6 +66,7 @@ final class NativeProjectExecutor {
     required NativeTarget target,
     required Directory outputDir,
     Directory? workDir,
+    Map<String, Object?> optionOverrides = const {},
     LinkMode? linkMode,
   }) async {
     logger?.info('Building ${project.name} for ${target.label}...');
@@ -164,7 +165,7 @@ final class NativeProjectExecutor {
       ),
       toolchains: const ToolchainRegistry(),
       environment: Platform.environment,
-      options: project.build.options,
+      options: {...project.build.options, ...optionOverrides},
       variables: project.build.variables,
       logger: logger,
     );
@@ -264,10 +265,13 @@ final class NativeProjectExecutor {
             ? AndroidCodeConfig(targetNdkApi: 30)
             : null,
         iOS: target.os == OS.iOS
-            ? IOSCodeConfig(targetSdk: IOSSdk.iPhoneOS, targetVersion: 17)
+            ? IOSCodeConfig(
+                targetSdk: target.iOSSdk ?? IOSSdk.iPhoneOS,
+                deploymentVersion: AppleVersion(17),
+              )
             : null,
         macOS: target.os == OS.macOS
-            ? MacOSCodeConfig(targetVersion: 13)
+            ? MacOSCodeConfig(deploymentVersion: AppleVersion(13))
             : null,
       ).setupBuildInput(inputBuilder);
 
@@ -284,9 +288,9 @@ final class NativeProjectExecutor {
         inputFile.path,
       ], workingDirectory: packageRoot);
 
-      final outputJson =
-          jsonDecode(await File.fromUri(outputFile).readAsString())
-              as Map<String, Object?>;
+      final outputJson = jsonDecode(
+        await File.fromUri(outputFile).readAsString(),
+      ) as Map<String, Object?>;
       final result = _nativeBuildResultFromHookOutput(
         target: target,
         outputDir: outputDir,
@@ -416,33 +420,24 @@ final class NativeProjectExecutor {
 
   PackageUserDefines? _readWorkspaceUserDefines(Directory packageRoot) {
     final pubspecFile = File(p.join(packageRoot.path, 'pubspec.yaml'));
-    if (!pubspecFile.existsSync()) {
-      return null;
-    }
-
-    final yaml = loadYaml(pubspecFile.readAsStringSync());
-    if (yaml is! YamlMap) {
-      return null;
-    }
-
-    final hooks = yaml['hooks'];
-    if (hooks is! YamlMap) {
-      return null;
-    }
-
-    final userDefines = hooks['user_defines'];
-    if (userDefines is! YamlMap) {
-      return null;
-    }
-
-    final packageDefines = userDefines[project.name];
-    if (packageDefines is! YamlMap) {
-      return null;
-    }
+    final yaml = pubspecFile.existsSync()
+        ? loadYaml(pubspecFile.readAsStringSync())
+        : null;
+    final hooks = yaml is YamlMap ? yaml['hooks'] : null;
+    final userDefines = hooks is YamlMap ? hooks['user_defines'] : null;
+    final packageDefines = userDefines is YamlMap
+        ? userDefines[project.name]
+        : null;
+    final defines = {
+      if (packageDefines is YamlMap) ..._yamlObjectToMap(packageDefines),
+      if (project.prebuiltPolicy == PrebuiltPolicy.forceSourceBuild)
+        'build_from_source': true,
+    };
+    if (defines.isEmpty) return null;
 
     return PackageUserDefines(
       workspacePubspec: PackageUserDefinesSource(
-        defines: _yamlObjectToMap(packageDefines),
+        defines: defines,
         basePath: packageRoot.uri,
       ),
     );

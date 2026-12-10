@@ -54,8 +54,7 @@ class VerifyCommand extends Command<void> {
     );
     argParser.addOption(
       'release-assets-dir',
-      help:
-          'Directory containing release archives to verify locally without download.',
+      help: 'Directory containing release archives to verify locally without download.',
     );
   }
 
@@ -161,7 +160,8 @@ class VerifyCommand extends Command<void> {
     }
     config ??= _configFromProject(project);
 
-    final tag = ref ?? config.release.tag;
+    final release = config.requireRelease();
+    final tag = ref ?? release.tag;
     if (tag.isEmpty) {
       print('Error: --ref tag is required and no release.tag in config.');
       exit(1);
@@ -288,7 +288,7 @@ class VerifyCommand extends Command<void> {
         final archiveFile = File(p.join(tempDir.path, artifact.archive));
         try {
           await downloader.downloadReleaseArtifact(
-            source: config.release.toReleaseSource().withTag(tag),
+            source: release.toReleaseSource().withTag(tag),
             archiveName: artifact.archive,
             targetPath: archiveFile,
           );
@@ -364,23 +364,26 @@ class VerifyCommand extends Command<void> {
   }
 
   NativePrebuiltConfig _configFromProject(NativeProject proj) {
+    final release = proj.prebuilts.release;
     return NativePrebuiltConfig(
       schema: 1,
       package: proj.name,
       assetName: proj.asset.assetName,
       libraryStem: proj.asset.libraryStem,
-      release: ReleaseConfig(
-        provider: switch (proj.prebuilts.release) {
-          GitHubReleaseSource() => 'github',
-          GitLabReleaseSource() => 'gitlab',
-        },
-        repository: switch (proj.prebuilts.release) {
-          GitHubReleaseSource(:final owner, :final repository) =>
-            '$owner/$repository',
-          GitLabReleaseSource(:final projectPath) => projectPath,
-        },
-        tag: proj.prebuilts.release.tag,
-      ),
+      release: release == null
+          ? null
+          : ReleaseConfig(
+              provider: switch (release) {
+                GitHubReleaseSource() => 'github',
+                GitLabReleaseSource() => 'gitlab',
+              },
+              repository: switch (release) {
+                GitHubReleaseSource(:final owner, :final repository) =>
+                  '$owner/$repository',
+                GitLabReleaseSource(:final projectPath) => projectPath,
+              },
+              tag: release.tag,
+            ),
       artifacts: {
         for (final e in proj.prebuilts.artifacts.entries)
           e.key: ArtifactConfig(

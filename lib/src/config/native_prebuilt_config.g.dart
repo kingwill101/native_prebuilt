@@ -50,7 +50,9 @@ NativePrebuiltConfig _$NativePrebuiltConfigFromJson(
       ),
       release: $checkedConvert(
         'release',
-        (v) => ReleaseConfig.fromJson(v as Map<String, dynamic>),
+        (v) => v == null
+            ? null
+            : ReleaseConfig.fromJson(v as Map<String, dynamic>),
       ),
       artifacts: $checkedConvert(
         'artifacts',
@@ -87,7 +89,7 @@ Map<String, dynamic> _$NativePrebuiltConfigToJson(
   'source': instance.source?.toJson(),
   'build': instance.build?.toJson(),
   'variables': instance.variables,
-  'release': instance.release.toJson(),
+  'release': ?instance.release?.toJson(),
   'artifacts': instance.artifacts.map((k, e) => MapEntry(k, e.toJson())),
   'targets': instance.targets?.map((k, e) => MapEntry(k, e.toJson())),
 };
@@ -120,43 +122,37 @@ const _$NativePrebuiltConfigJsonSchema = {
       'additionalProperties': {r'$ref': r'#/$defs/TargetConfig'},
     },
   },
-  'required': [
-    'schema',
-    'package',
-    'asset_name',
-    'library_stem',
-    'release',
-    'artifacts',
-  ],
+  'required': ['schema', 'package', 'asset_name', 'library_stem', 'artifacts'],
   r'$defs': {
     'SourceConfig': {
       'type': 'object',
       'properties': {
         'type': {'type': 'string'},
         'repository': {'type': 'string'},
+        'paths': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
         'revision': {'type': 'string'},
         'subdirectory': {'type': 'string'},
         'submodules': {'type': 'boolean', 'default': false},
       },
-      'required': ['type', 'repository'],
+      'required': ['type'],
     },
     'TargetPatternConfig': {
       'type': 'object',
       'properties': {
         'os': {
           'type': 'string',
-          'description':
-              'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
+          'description': 'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
         },
         'architecture': {
           'type': 'string',
-          'description':
-              'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
+          'description': 'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
         },
         'sdk': {
           'type': 'string',
-          'description':
-              'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
+          'description': 'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
         },
       },
     },
@@ -175,8 +171,7 @@ const _$NativePrebuiltConfigJsonSchema = {
         },
         'execution': {
           'type': 'string',
-          'description':
-              'Execution context: `target` (cross-compiled) or `host` (built for host).',
+          'description': 'Execution context: `target` (cross-compiled) or `host` (built for host).',
           'default': 'target',
         },
       },
@@ -230,8 +225,7 @@ const _$NativePrebuiltConfigJsonSchema = {
         },
         'system': {
           'type': 'string',
-          'description':
-              'High-level build system preset (e.g., cmake, cargo, meson).',
+          'description': 'High-level build system preset. Currently only `cmake` is supported.',
         },
         'target': {
           'type': 'string',
@@ -317,6 +311,7 @@ SourceConfig _$SourceConfigFromJson(Map<String, dynamic> json) =>
         allowedKeys: const [
           'type',
           'repository',
+          'paths',
           'revision',
           'subdirectory',
           'submodules',
@@ -324,7 +319,11 @@ SourceConfig _$SourceConfigFromJson(Map<String, dynamic> json) =>
       );
       final val = SourceConfig(
         type: $checkedConvert('type', (v) => v as String),
-        repository: $checkedConvert('repository', (v) => v as String),
+        repository: $checkedConvert('repository', (v) => v as String?),
+        paths: $checkedConvert(
+          'paths',
+          (v) => (v as List<dynamic>?)?.map((e) => e as String).toList(),
+        ),
         revision: $checkedConvert('revision', (v) => v as String?),
         subdirectory: $checkedConvert('subdirectory', (v) => v as String?),
         submodules: $checkedConvert('submodules', (v) => v as bool? ?? false),
@@ -336,6 +335,7 @@ Map<String, dynamic> _$SourceConfigToJson(SourceConfig instance) =>
     <String, dynamic>{
       'type': instance.type,
       'repository': instance.repository,
+      'paths': ?instance.paths,
       'revision': instance.revision,
       'subdirectory': instance.subdirectory,
       'submodules': instance.submodules,
@@ -347,11 +347,15 @@ const _$SourceConfigJsonSchema = {
   'properties': {
     'type': {'type': 'string'},
     'repository': {'type': 'string'},
+    'paths': {
+      'type': 'array',
+      'items': {'type': 'string'},
+    },
     'revision': {'type': 'string'},
     'subdirectory': {'type': 'string'},
     'submodules': {'type': 'boolean', 'default': false},
   },
-  'required': ['type', 'repository'],
+  'required': ['type'],
 };
 
 BuildConfig _$BuildConfigFromJson(Map<String, dynamic> json) => $checkedCreate(
@@ -442,8 +446,7 @@ const _$BuildConfigJsonSchema = {
     },
     'system': {
       'type': 'string',
-      'description':
-          'High-level build system preset (e.g., cmake, cargo, meson).',
+      'description': 'High-level build system preset. Currently only `cmake` is supported.',
     },
     'target': {
       'type': 'string',
@@ -460,18 +463,15 @@ const _$BuildConfigJsonSchema = {
       'properties': {
         'os': {
           'type': 'string',
-          'description':
-              'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
+          'description': 'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
         },
         'architecture': {
           'type': 'string',
-          'description':
-              'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
+          'description': 'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
         },
         'sdk': {
           'type': 'string',
-          'description':
-              'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
+          'description': 'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
         },
       },
     },
@@ -490,8 +490,7 @@ const _$BuildConfigJsonSchema = {
         },
         'execution': {
           'type': 'string',
-          'description':
-              'Execution context: `target` (cross-compiled) or `host` (built for host).',
+          'description': 'Execution context: `target` (cross-compiled) or `host` (built for host).',
           'default': 'target',
         },
       },
@@ -550,18 +549,15 @@ const _$TargetPatternConfigJsonSchema = {
   'properties': {
     'os': {
       'type': 'string',
-      'description':
-          'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
+      'description': 'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
     },
     'architecture': {
       'type': 'string',
-      'description':
-          'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
+      'description': 'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
     },
     'sdk': {
       'type': 'string',
-      'description':
-          'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
+      'description': 'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
     },
   },
 };
@@ -611,18 +607,15 @@ const _$TargetRecipeConfigJsonSchema = {
       'properties': {
         'os': {
           'type': 'string',
-          'description':
-              'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
+          'description': 'Target OS (e.g., "linux", "android", "ios", "macos", "windows").\nWhen null, matches any OS.',
         },
         'architecture': {
           'type': 'string',
-          'description':
-              'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
+          'description': 'Target architecture (e.g., "x64", "arm64").\nWhen null, matches any architecture.',
         },
         'sdk': {
           'type': 'string',
-          'description':
-              'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
+          'description': 'iOS SDK (e.g., "iphoneos", "iphonesimulator").\nWhen null, matches any iOS SDK.',
         },
       },
     },
@@ -641,8 +634,7 @@ const _$TargetRecipeConfigJsonSchema = {
         },
         'execution': {
           'type': 'string',
-          'description':
-              'Execution context: `target` (cross-compiled) or `host` (built for host).',
+          'description': 'Execution context: `target` (cross-compiled) or `host` (built for host).',
           'default': 'target',
         },
       },

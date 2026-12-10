@@ -199,9 +199,8 @@ final class SourceFallbackResolver {
       } else if (entity is Directory) {
         final relativePath = p.relative(entity.path, from: source.path);
         logger?.fine("Copying -> ${relativePath}");
-        await (Directory(
-          p.join(destination.path, relativePath),
-        ).create(recursive: true));
+        await (Directory(p.join(destination.path, relativePath))
+            .create(recursive: true));
       }
     }
   }
